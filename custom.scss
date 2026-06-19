@@ -1,0 +1,79 @@
+/*-- scss:rules --*/
+
+/* 1. 网页最最底层背景：直接改成纯白底！彻底消灭诡异灰色 */
+body, 
+.quarto-dashboard {
+  background-color: #ffffff !important; 
+  padding: 0 !important; 
+}
+
+/* 2. 大标题 Title 区域 (Navbar) */
+.navbar, 
+.navbar-expand-lg, 
+nav.navbar, 
+.navbar.bg-primary,
+header.navbar {
+  background-color: #D5E0E8 !important; /* 大标题定制颜色 */
+  background-image: none !important;
+  margin: 0 0 20px 0 !important;        /* 仅保留下边距，因为底层是纯白，再也不会漏出灰色 */
+  border: none !important;              
+  border-radius: 0 !important;          
+  box-shadow: none !important;          
+  min-height: 70px !important;          
+}
+
+.navbar .navbar-brand, 
+.navbar-title, 
+.navbar-dark .navbar-brand,
+.navbar .nav-link {
+  color: #212529 !important;
+  font-weight: 700 !important;
+  font-size: 1.25rem !important;
+}
+.navbar .navbar-author,
+.navbar .navbar-text,
+.navbar-subtitle {
+  font-size: 0.9rem !important;  /* 🛠️ 在这里修改作者名字的大小 */
+  font-weight: 500 !important;   /* 可选：500是中等粗细，若想更细可以改成 400 */
+  opacity: 0.85 !important;      /* 可选：让作者名字稍微有一点点透明度，显得更有层次感 */
+}
+
+
+/* 3. 每个图表卡片自身（Card）：不让它们合体，只控制独立的卡片本身 */
+.card, .bslib-card {
+  border: 2px solid #dee2e6 !important; 
+  border-radius: 12px !important;        
+  background-color: #ffffff !important;  
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.01) !important;
+}
+
+/* 4. 每个 Card 的小标题区域 */
+.card-header, .bslib-card-title {
+  background-color: #EFF3F6 !important; /* 小标题填充颜色 */
+  border-bottom: 2px solid #dee2e6 !important; 
+  padding: 10px 15px !important;
+  font-size: 0.95rem !important;
+  font-weight: 600 !important;
+  color: #343a40 !important;
+}
+
+/* 确保图表主体内容区域干净白底，无干扰框线 */
+.card-body, .bslib-card .card-body {
+  background-color: #ffffff !important;
+  border: none !important;
+}
+
+/* 5. 彻底穿透官方外壳：只改这一个特定 card 的背景色，其余你原有的布局格式绝不动 */
+.metadata-card,
+.metadata-card .card,
+.metadata-card .bslib-card,
+.metadata-card .card-body {
+  background-color: #EFF3F6 !important; /* 强行染色 */
+}
+
+.elderly-chart .card-fill,
+.elderly-chart .html-widget,
+.elderly-chart .echarts4r {
+  overflow: hidden !important;
+}
+

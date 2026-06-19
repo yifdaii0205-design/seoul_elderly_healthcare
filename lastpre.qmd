@@ -1,0 +1,973 @@
+---
+title: "2020-2024"
+format: 
+  dashboard:
+    orientation: rows
+    scrolling: true   
+    theme: [dark, custom.scss]
+---
+## Row {height=520px}
+### Column {width=25%}
+```{r}
+library(tidyverse)
+library(plotly)
+library(readxl)
+
+# ==============================================================================
+# 🟩 1. 双表独立读取与高精聚合
+# ==============================================================================
+
+# 📊 1) 第一个表格：2020-2025 人口数据（图 1 和图 2 使用）
+df_pop_raw <- read_excel("D:/Study/AI_class/26.1lastpre/seoul_population.xlsx")
+
+df_pop_summary <- df_pop_raw %>%
+  group_by(year) %>%
+  summarise(
+    seoul_elderly_total = sum(elderly_population, na.rm = TRUE),
+    seoul_aging_rate    = (sum(elderly_population, na.rm = TRUE) / sum(total_population, na.rm = TRUE)) * 100
+  ) %>%
+  ungroup()
+
+# 🏢 2) 第二个表格：2020-2024 设施数据（图 3 与次轴【资源赤字得分】使用）
+df_fac_raw <- read_excel("D:/Study/AI_class/26.1lastpre/seoul_facility_data.xlsx")
+
+df_fac_summary <- df_fac_raw %>%
+  group_by(year) %>%
+  summarise(
+    seoul_facility_total  = sum(facility_count, na.rm = TRUE),
+    seoul_elderly_for_fac = sum(elderly_population, na.rm = TRUE),
+    
+    # 🚨 升级公式：老人数 / 设施数 = 供需资源赤字得分
+    seoul_deficit_score   = seoul_elderly_for_fac / seoul_facility_total
+  ) %>%
+  ungroup() %>%
+  filter(year <= 2024) # 🚨 核心切断点
+
+# ==============================================================================
+# 🟩 2. 独立雕刻三大子图
+# ==============================================================================
+
+# 📊 子图 1：老年人口总数 (展示到 2025)
+fig1 <- plot_ly(data = df_pop_summary, x = ~year) %>%
+  add_trace(
+    y = ~seoul_elderly_total, type = 'scatter', mode = 'lines+markers',
+    line = list(color = '#FDE047', width = 2.5),             
+    marker = list(color = '#FACC15', size = 8), 
+    text = ~paste0("<b>👴 老人总数:</b> ", scales::comma(seoul_elderly_total), " 名"),
+    hoverinfo = 'text+x'
+  )
+
+# 📊 子图 2：老龄化率趋势 (展示到 2025)
+fig2 <- plot_ly(data = df_pop_summary, x = ~year) %>%
+  add_trace(
+    y = ~seoul_aging_rate, type = 'scatter', mode = 'lines+markers',
+    line = list(color = '#F87171', width = 2.5),             
+    marker = list(color = '#EF4444', size = 8),
+    text = ~paste0("<b>📈 老龄化率:</b> ", round(seoul_aging_rate, 2), " %"),
+    hoverinfo = 'text+x'
+  )
+
+# 📊 子图 3：福利设施数量 (数据只到 2024)
+fig3 <- plot_ly(data = df_fac_summary, x = ~year) %>%
+  add_trace(
+    y = ~seoul_facility_total, type = 'scatter', mode = 'lines+markers',
+    line = list(color = '#34D399', width = 2.5),             
+    marker = list(color = '#10B981', size = 8),
+    text = ~paste0("<b>🏢 设施总数:</b> ", seoul_facility_total, " 个"),
+    hoverinfo = 'text+x'
+  )
+
+# ==============================================================================
+# 🟩 3. 使用 Subplot 拼接基本多面板框架
+# ==============================================================================
+facet_dashboard <- subplot(
+  fig1, fig2, fig3, 
+  nrows = 3,              
+  shareX = FALSE,         # 🚨 必须为 FALSE，用来单独定制图 3 的短轴范围
+  titleY = TRUE,          
+  margin = 0.075          
+)
+
+# ==============================================================================
+# 🟩 4. 精准后置追加：将【资源赤字得分虚线】跨图层牢牢扣在图 3 (x3) 上
+# ==============================================================================
+facet_dashboard <- facet_dashboard %>%
+  add_trace(
+    data = df_fac_summary,
+    x = ~year,
+    y = ~seoul_deficit_score,
+    type = 'scatter',
+    mode = 'lines+markers',
+    line = list(color = '#F87171', width = 2.5, dash = 'dash'), 
+    marker = list(color = '#DC2626', size = 8),
+    xaxis = "x3",          
+    yaxis = "y4",          
+    # 🚨 修改悬浮标签提示文字
+    text = ~paste0("<b>⚠️ 资源赤字得分:</b> ", round(seoul_deficit_score, 1), " (人/个)"),
+    hoverinfo = 'text+x'
+  )
+
+# ==============================================================================
+# 🟩 5. 全局大屏皮肤配置（核心改动：缩短小标题与图表的距离）
+# ==============================================================================
+facet_dashboard <- facet_dashboard %>%
+  layout(
+    plot_bgcolor = "#132145",   
+    paper_bgcolor = "#132145",  
+    
+    # 🏷️ 【唯独更改这里】韩文小标题精细排布（通过减少 y 值拉近与图表的距离）
+    annotations = list(
+      list(
+        x = 0, y = 1.03, xref = "paper", yref = "paper",  # 🪄 1.03 -> 1.01 拉近图 1
+        text = "<b>총 저보호 노인수 (老年人口总数)</b>",
+        showarrow = FALSE, font = list(size = 13, color = "#FFFFFF"), xanchor = "l"
+      ),
+      list(
+        x = 0, y = 0.65, xref = "paper", yref = "paper",  # 🪄 0.67 -> 0.65 拉近图 2
+        text = "<b>빈곤율 (老龄化率趋势)</b>",
+        showarrow = FALSE, font = list(size = 13, color = "#FFFFFF"), xanchor = "l"
+      ),
+      list(
+        x = 0, y = 0.28, xref = "paper", yref = "paper",  # 🪄 0.32 -> 0.30 拉近图 3
+        text = "<b>자원적자지수 (福利设施数量与资源赤字得分错配)</b>",
+        showarrow = FALSE, font = list(size = 13, color = "#FFFFFF"), xanchor = "l"
+      )
+    ),
+    
+    # 📅 🛠️ X 轴高精度边界修正：
+    xaxis = list(
+      title = "",             # 🚨 移除图 1 下方的 year 标签
+      range = c(2019.8, 2025.2), tickmode = "array", tickvals = 2020:2025,
+      gridcolor = "rgba(255,255,255,0.06)", tickfont = list(color = "#94A3B8"), showticklabels = TRUE
+    ),
+    xaxis2 = list(
+      title = "",             # 🚨 确保图 2 下方无多余文字
+      range = c(2019.8, 2025.2), tickmode = "array", tickvals = 2020:2025,
+      gridcolor = "rgba(255,255,255,0.06)", tickfont = list(color = "#94A3B8"), showticklabels = TRUE
+    ),
+    xaxis3 = list(
+      title = "year",         # 🚨 唯一保留全图最下方的 year 标题
+      titlefont = list(color = "#FFFFFF", size = 13),
+      range = c(2019.8, 2024.2), # 🪄 绝杀：将右侧边界死死锁在 2024.2！强行剃除多余的 2025 空白格
+      tickmode = "array", 
+      tickvals = 2020:2024,   # 🚨 刻度标签只有 2020-2024
+      gridcolor = "rgba(255,255,255,0.06)", tickfont = list(color = "#94A3B8"), showticklabels = TRUE
+    ),
+    
+    # 左侧主轴样式
+    yaxis  = list(title = "人口数 (名)", tickfont = list(color = "#94A3B8"), gridcolor = "rgba(255,255,255,0.06)"),
+    yaxis2 = list(title = "老龄化率 (%)", tickfont = list(color = "#94A3B8"), gridcolor = "rgba(255,255,255,0.06)"),
+    yaxis3 = list(title = "设施数量 (个)", tickfont = list(color = "#94A3B8"), gridcolor = "rgba(255,255,255,0.06)"),
+    
+    # 右侧轴防撞车防重叠
+    yaxis4 = list(
+      title = "资源赤字得分 (人/个)",
+      titlefont = list(color = "#FFFFFF", size = 12),  
+      tickfont = list(color = "#94A3B8"),            
+      anchor = "x3",                                  
+      overlaying = "y3",                              
+      side = "right",                                 
+      ticksuffix = "",                                 # 🚨 移除旧的 % 后缀
+      showgrid = FALSE,
+      automargin = TRUE,                              
+      standoff = 45                                   # 🪄 强力外推，保证绝对不会跟数字刻度重叠
+    ),
+    
+    # 隐藏图例
+    showlegend = FALSE, 
+    font = list(color = "#FFFFFF"), 
+    
+    # 悬停交互面板
+    hoverlabel = list(
+      bgcolor = "rgba(255, 255, 255, 0.88)",       
+      bordercolor = "rgba(255, 255, 255, 0.4)",
+      font = list(size = 12, color = "#0F172A"),    
+      namelength = -1
+    )
+  )
+
+# ==============================================================================
+# 🟩 6. 激情打印，查看毫无瑕疵的完美可视化！
+# ==============================================================================
+facet_dashboard
+```
+
+
+### Column {width=40%}
+```{r}
+# ==============================================================================
+# 🟩 1. 加载必备的空间与交互神包
+# ==============================================================================
+library(tidyverse)
+library(sf)
+library(leaflet)
+library(crosstalk)
+library(classInt)   # 🚨 核心：用于精准、科学地计算数据的自然断点 (Jenks)
+library(htmltools)  # 用于完美注入自定义大屏 CSS 皮肤
+
+# ==============================================================================
+# 🟩 2. 严格读取空间数据
+# ==============================================================================
+map_data <- readRDS("D:/Study/AI_class/AI_class/seoul_map_elderly_data.rds")
+
+# 支持 2020 - 2025 全年份
+years_list <- c(2020, 2021, 2022, 2023, 2024, 2025)
+
+# ==============================================================================
+# 🟩 3. 稳健型算法：精准提取 1000-5000 之间的 6 区间自然断点，并强制整百化
+# ==============================================================================
+# 1) 抽取真实位于 1000 ~ 5000 之间的有效密度数据用于计算
+valid_densities <- map_data$elderly_density[map_data$elderly_density >= 1000 & map_data$elderly_density <= 5000]
+
+# 如果截取后数据太少，则直接使用全量数据
+if(length(valid_densities) < 10) valid_densities <- map_data$elderly_density
+
+# 2) ⚡ 科学计算：利用 Jenks 算法寻找 6 个区间的自然裂隙（得到 7 个断点）
+raw_breaks <- classIntervals(valid_densities, n = 6, style = "jenks")$breaks
+
+# 3) 🪄 优雅整百化：将这 7 个动态断点四舍五入到最近的 100 的倍数
+custom_breaks <- round(raw_breaks / 100) * 100
+
+# 4) 🔒 防发疯死锁机制：强行确保两端是 1000 和 5000，并进行排序和去重
+custom_breaks[1] <- 1000
+custom_breaks[length(custom_breaks)] <- 5000
+custom_breaks <- unique(sort(custom_breaks))
+
+# 🛠️ 核心救火逻辑：如果四舍五入导致断点合并、数量少于 7 个，说明数据太密集。
+# 我们直接在 1000 到 5000 之间均匀切出 6 个极其规整的百位数区间，彻底剥夺 colorBin 发疯的机会！
+if (length(custom_breaks) < 7) {
+  custom_breaks <- round(seq(1000, 5000, length.out = 7) / 100) * 100
+}
+
+# 🎨 声明标准的阶梯分级离散色彩尺（分配 6 种高大上大屏色彩）
+pal <- colorBin(
+  palette = c("#FEF3C7", "#FBBF24", "#F59E0B", "#D97706", "#B91C1C", "#7F1D1D"),
+  domain  = map_data$elderly_density,
+  bins    = custom_breaks,       # 极其坚固的 6 区间自然断点
+  na.color = "transparent"
+)
+
+# ==============================================================================
+# 🟩 4. 引入高级大屏微操：用 CSS 注入强行改写底色、放大地图及等值图例皮肤
+# ==============================================================================
+custom_dashboard_css <- tags$style(HTML("
+  /* 1. 将地图没有数据覆盖的边缘背景色彻底死锁在 #132145 */
+  .leaflet-container { 
+    background: #132145 !important; 
+  }
+  
+  /* 2. 强行重写图例盒子的 CSS，确保等值区域分级块完美显现 */
+  .leaflet-legend-bg { 
+    background: #06152d !important; 
+    color: #FFFFFF !important; 
+    padding: 12px !important; 
+    border-radius: 8px !important; 
+    box-shadow: 0 0 20px rgba(0,0,0,0.6) !important;
+    border: 1px solid rgba(255,255,255,0.1) !important;
+    font-family: 'Helvetica Neue', Arial, sans-serif !important;
+    font-size: 12px !important;
+    line-height: 18px !important;
+  }
+  .leaflet-legend-bg strong { 
+    color: #FFFFFF !important; 
+    font-size: 13px !important;
+    display: block;
+    margin-bottom: 6px;
+  }
+  
+  /* 确保分级色彩小方块大小适中、整齐排布 */
+  .leaflet-legend-bg i {
+    width: 18px !important;
+    height: 14px !important;
+    float: left !important;
+    margin-right: 8px !important;
+    opacity: 0.85 !important;
+  }
+  
+  /* 年份单选菜单皮肤同步暗化 */
+  .leaflet-control-layers { 
+    background: #06152d !important; 
+    color: #FFFFFF !important; 
+    border: none !important;
+    box-shadow: 0 0 15px rgba(0,0,0,0.5) !important;
+    font-family: sans-serif !important;
+    padding: 6px 10px !important;
+  }
+"))
+
+# ==============================================================================
+# 🟩 5. 开始组装精简高密度的 Leaflet 原生交互地图
+# ==============================================================================
+m <- leaflet(
+  options = leafletOptions(
+    zoomControl = FALSE,        # 保持您的锁定设置
+    dragging = FALSE,           # 保持您的锁定设置
+    scrollWheelZoom = FALSE,    # 禁用滚轮
+    doubleClickZoom = FALSE,
+    boxZoom = FALSE
+  )
+) %>%
+  # 🪄 满足需求二：将 zoom 保持在 11.4 展现稍微放大的视觉效果
+  setView(
+    lng = 126.9780,
+    lat = 37.5645,
+    zoom = 11
+  )
+
+# 用循环把 2020-2025 年的数据作为独立的离散层叠进去
+for (y in years_list) {
+  year_slice <- map_data %>% filter(year == y)
+  
+  if(nrow(year_slice) == 0) next
+  
+  # 实时计算当前年份各区的几何中心
+  centroids_slice <- year_slice %>% st_centroid()
+  centroid_coords <- st_coordinates(centroids_slice)
+  centroids_slice$lon <- centroid_coords[, 1]
+  centroids_slice$lat <- centroid_coords[, 2]
+  
+  m <- m %>%
+    # 🗺️ 【子图层 A】动态行政区多边形
+    addPolygons(
+      data = year_slice,
+      group = as.character(y), 
+      fillColor = ~pal(elderly_density), 
+      fillOpacity = 0.85, 
+      
+      # 边界细实线控制
+      stroke = TRUE,
+      color = "#FFFFFF",
+      weight = 1.0,
+      opacity = 0.4,
+      
+      # 鼠标悬停加粗高亮
+      highlightOptions = highlightOptions(
+        stroke = TRUE,
+        color = "#FFFFFF",
+        weight = 3.0,
+        opacity = 1.0,
+        fillOpacity = 0.95,
+        bringToFront = FALSE 
+      ),
+      
+      # 悬停提示框
+      label = ~paste0(
+        "<div style='font-family:sans-serif; padding:5px; color:#0F172A;'>",
+        "<b>", district, " (", year, "年)</b><br>",
+        "老人数: ", scales::comma(elderly), " 名<br>",
+        "老人密度: <span style='color:#E53E3E; font-weight:bold;'>", elderly_density, "</span> 名/㎢",
+        "</div>"
+      ) %>% map(htmltools::HTML)
+    ) %>%
+    
+    # 🔤 【子图层 B】纯白防吞文本层
+    addLabelOnlyMarkers(
+      data = centroids_slice,
+      lng = ~lon, lat = ~lat,
+      label = ~district,
+      group = as.character(y), 
+      labelOptions = labelOptions(
+        noHide = TRUE,
+        direction = "center",
+        textOnly = TRUE,
+        style = list(
+          "color" = "#FFFFFF",
+          "font-weight" = "bold",
+          "font-size" = "11px",
+          "text-shadow" = "0px 0px 4px #000000" 
+        )
+      )
+    )
+}
+
+# ==============================================================================
+# 🟩 6. 图层控制、等分等级图例与 CSS 联动封装
+# ==============================================================================
+final_map <- m %>%
+  # 1) 右上角单选年份控制器
+  addLayersControl(
+    baseGroups = as.character(years_list), 
+    options = layersControlOptions(collapsed = FALSE), 
+    position = "topright" 
+  ) %>%
+  # 2) 左上角全新升级的阶梯等分区隔图例（完美、规整地展示 6 个区间的自然断点效果）
+  addLegend(
+    pal = pal, 
+    values = map_data$elderly_density, 
+    opacity = 0.75, 
+    title = "老人密度 (名/㎢)",
+    position = "topleft",
+    className = "info legend leaflet-legend-bg" # 死死绑定刚手写的 CSS 样式类
+  ) %>%
+  # 3) 强行注入写好的全局科技蓝大屏皮肤
+  htmlwidgets::prependContent(custom_dashboard_css)
+
+# ==============================================================================
+# 🟩 7. 打印输出
+# ==============================================================================
+final_map
+```
+
+
+### Column {width=35%}
+```{r}
+library(tidyverse)
+library(echarts4r)
+library(readxl)
+
+# ==============================================================================
+# 🟩 1. 数据高精度清洗
+# ==============================================================================
+data_path <- "D:/Study/AI_class/26.1lastpre/seoul_facility_data.xlsx"
+raw_data <- read_xlsx(data_path)
+
+clean_data <- raw_data %>%
+  set_names(c("year", "district", "total_population", "elderly_population", "facility_count")) %>%
+  filter(!is.na(year)) %>%
+  mutate(
+    year = as.numeric(year),
+    total_population = as.numeric(str_remove_all(total_population, "[, ]")),
+    elderly_population = as.numeric(str_remove_all(elderly_population, "[, ]")),
+    facility_count = as.numeric(str_remove_all(facility_count, "[, ]")),
+    # 老龄化率（%）用于控制气泡在 20-24 年间的暴胀体积差距
+    elderly_rate = round((elderly_population / total_population) * 100, 2)
+  )
+
+years_vec <- sort(unique(clean_data$year))
+districts_vec <- unique(clean_data$district)
+
+# 🎨 图 2 科技大屏感多彩定性过渡色盘（用于完美区分各个城市标签）
+tech_palette <- c(
+  "#2fc25b", "#3182bd", "#ff7f0e", "#13c2c2", "#9ecae1", 
+  "#facc14", "#1890ff", "#fa8c16", "#722ed1", "#fa541c", 
+  "#13c2c2", "#b37feb", "#ffe58f", "#a0d911", "#87e8de"
+)
+
+# 按年份计算出当年独立的全市平均斜率
+json_data_list <- list()
+yearly_slopes <- list() 
+
+for(i in 1:length(years_vec)){
+  current_year <- years_vec[i]
+  year_df <- clean_data %>% filter(year == current_year)
+  
+  # 算出当前年份全首尔市的最新平均线斜率（当年总供给 / 当年总需求）
+  total_elderly_year <- sum(year_df$elderly_population, na.rm = TRUE)
+  total_facility_year <- sum(year_df$facility_count, na.rm = TRUE)
+  yearly_slopes[[as.character(current_year)]] <- total_facility_year / total_elderly_year
+  
+  year_series <- list()
+  for(j in 1:length(districts_vec)){
+    d_df <- year_df %>% filter(district == districts_vec[j])
+    if(nrow(d_df) > 0){
+      year_series[[districts_vec[j]]] <- c(d_df$elderly_population, d_df$facility_count, d_df$elderly_rate)
+    } else {
+      year_series[[districts_vec[j]]] <- c(0, 0, 0)
+    }
+  }
+  json_data_list[[as.character(current_year)]] <- year_series
+}
+
+# ==============================================================================
+# 🟩 2. 纯净底座配置
+# ==============================================================================
+base_chart <- e_charts() %>%
+  e_grid(left = "8%", right = "18%", top = "14%", bottom = "14%") %>%
+  
+  e_x_axis(
+    name = "需求 (老人数/万名) ➡️", nameLocation = "middle", nameGap = 35,
+    nameTextStyle = list(color = "#FFFFFF", fontSize = 12, fontWeight = "bold"),
+    min = 0, 
+    max = max(clean_data$elderly_population) * 1.15,
+    splitLine = list(show = FALSE), 
+    axisLine = list(lineStyle = list(color = "#4A5D78")), 
+    axisLabel = list(
+      color = "#FFFFFF", 
+      fontSize = 11,
+      formatter = htmlwidgets::JS("function(val) { return val / 10000; }") # 纯数字刻度
+    )
+  ) %>%
+  e_y_axis(
+    name = "⬆️ 供给 (养老设施数)", nameLocation = "end", nameGap = 15,
+    nameTextStyle = list(color = "#FFFFFF", fontSize = 12, fontWeight = "bold"),
+    min = 0,
+    max = 9000, # 👈 🎯 完美锁定 Y 轴最高值上限为 9000！
+    axisLine = list(lineStyle = list(color = "#4A5D78")),
+    axisLabel = list(color = "#FFFFFF", fontSize = 11), 
+    splitLine = list(show = FALSE) 
+  ) %>%
+  e_tooltip(
+    trigger = "item",
+    backgroundColor = "rgba(19, 33, 69, 0.95)",
+    borderColor = "#00F2FE",
+    textStyle = list(color = "#FFFFFF"),
+    formatter = htmlwidgets::JS("function(p){ if(!p.value || p.value.length < 3) return ''; return '📍 <b>'+p.seriesName+'</b><br/>🧓 老年人口: '+p.value[0].toLocaleString()+' 名<br/>🏢 养老设施: '+p.value[1].toLocaleString()+' 个<br/>📈 老龄化率: '+p.value[2]+' %';}")
+  ) %>%
+  e_legend(show = FALSE)
+
+# 仅注册散点序列，防止干扰导致白屏
+for(d in districts_vec){
+  base_chart <- base_chart %>% e_scatter(facility_count, name = d, symbolSize = 25)
+}
+
+# 透传数据
+base_chart$x$customTimelineData <- json_data_list
+base_chart$x$customYears <- years_vec
+base_chart$x$customDistricts <- districts_vec
+base_chart$x$yearlySlopes <- yearly_slopes 
+base_chart$x$techPalette <- tech_palette
+
+# ==============================================================================
+# 🟩 3. JS 原生引擎：强刷大屏 + 动态虚斜线 + 垂直时间轴
+# ==============================================================================
+final_chart <- htmlwidgets::onRender(base_chart, "
+function(el, x) {
+  el.style.backgroundColor = '#132145'; // 强刷深色背景
+  
+  var chart = echarts.getInstanceByDom(el);
+  var years = x.customYears;
+  var districts = x.customDistricts;
+  var fullData = x.customTimelineData;
+  var slopesMap = x.yearlySlopes; 
+  var colors = x.techPalette;
+  
+  var xMaxVal = chart.getOption().xAxis[0].max || 120000;
+  
+  var options_array = [];
+  for(var i=0; i<years.length; i++) {
+    var year_str = years[i].toString();
+    var currentSlope = slopesMap[year_str]; 
+    var yLineTarget = xMaxVal * currentSlope;
+    
+    var series_config = [];
+    for(var j=0; j<districts.length; j++) {
+      var name = districts[j];
+      var pt = fullData[year_str][name];
+      var assignedColor = colors[j % colors.length];
+      
+      var base_series = {
+        name: name,
+        data: [pt],
+        type: 'scatter',
+        itemStyle: { 
+          color: assignedColor, 
+          opacity: 0.88,
+          shadowBlur: 5,
+          shadowColor: 'rgba(0, 0, 0, 0.3)'
+        },
+        // 高次幂指数增幅算法，剧烈拉开 20-24 年体积和城市差距
+        symbolSize: function(val) { 
+          var rate = val[2]; 
+          return Math.max(22, Math.pow(rate, 2.7) * 0.019); 
+        },
+        label: {
+          show: true, 
+          position: 'inside', 
+          formatter: name, 
+          color: '#FFFFFF', 
+          fontSize: 10, 
+          fontWeight: 'bold'
+        }
+      };
+      
+      // 绘制完美置底的动态灰色虚基准线
+      if (j === 0) {
+        base_series.markLine = {
+          silent: true,
+          symbol: ['none', 'none'],
+          lineStyle: {
+            color: 'rgba(255, 255, 255, 0.35)',
+            type: 'dashed',
+            width: 1.5
+          },
+          data: [
+            [
+              { coord: [0, 0] },
+              { coord: [xMaxVal, yLineTarget] } 
+            ]
+          ]
+        };
+      }
+      
+      series_config.push(base_series);
+    }
+    
+    options_array.push({
+      title: { 
+        text: '首尔各区供给错位动态演进 (' + year_str + '年)',
+        left: 'center', top: '4%', 
+        textStyle: { color: '#FFFFFF', fontSize: 18, fontWeight: 'bold' }
+      },
+      series: series_config
+    });
+  }
+  
+  // 复刻图 2 右侧高级感垂直时间轴
+  chart.setOption({
+    timeline: {
+      data: years.map(String),
+      axisType: 'category',
+      orient: 'vertical',        
+      inverse: true,            
+      autoPlay: true,
+      playInterval: 2500,
+      right: '4%', top: '16%', bottom: '16%', width: '55',
+      lineStyle: { color: 'rgba(255, 255, 255, 0.15)', width: 2 }, 
+      label: { 
+        color: '#FFFFFF', 
+        fontSize: 11, 
+        position: 'left',
+        formatter: function(value) { return value + ' '; } 
+      },
+      checkpointStyle: { 
+        color: '#00F2FE', 
+        borderWidth: 2, 
+        borderColor: '#FFFFFF',
+        symbolSize: 10 
+      },
+      controlStyle: { 
+        show: true,
+        itemSize: 11, 
+        color: '#FFFFFF', 
+        borderColor: '#FFFFFF'
+      }
+    },
+    options: options_array
+  });
+  
+  setTimeout(function() { window.dispatchEvent(new Event('resize')); }, 200);
+}
+")
+
+final_chart
+```
+
+
+## Row {height=520px}
+### Column {width=50%}
+
+#### Row {height=30%}
+
+总结
+
+#### Row {height=70%}
+
+```{r}
+# ==============================================================================
+# 📊 2026首尔养老大屏 - DT 暗夜科技风（横竖全网格 + 像素级列宽固定锁列版）
+# ==============================================================================
+
+if (!requireNamespace("DT", quietly = TRUE)) install.packages("DT")
+if (!requireNamespace("readxl", quietly = TRUE)) install.packages("readxl")
+library(DT)
+library(readxl)
+
+# 1. 读取数据
+file_path <- "D:/Study/AI_class/26.1lastpre/seoul_table_2026.xlsx"
+seoul_data <- read_excel(file_path)
+
+# 2. 预处理：将老龄化率转换为小数
+if (max(seoul_data$elderly_rate, na.rm = TRUE) > 1) {
+  seoul_data$elderly_rate <- seoul_data$elderly_rate / 100
+}
+
+# 3. 设定高危警戒线
+danger_threshold <- 1000
+
+# 4. 精准筛选与排序
+display_columns <- c("district", "total_pop", "elderly", "elderly_rate", "facilities", "deficit_score")
+final_table_data <- as.data.frame(seoul_data[, display_columns])
+
+# 5. 构建全新暗黑网格级表格
+interactive_table <- datatable(
+  final_table_data, 
+  rownames = FALSE,           # 🆗 剔除左侧多余数字
+  filter = 'none', 
+  extensions = c('FixedColumns'), # 🔥 剔除 Responsive 冲突源，只保留固定列插件
+  options = list(
+    pageLength = 25, 
+    dom = 'ft', 
+    scrollX = TRUE,           # 🔥 强行激活左右滑动条开关
+    fixedColumns = list(rightColumns = 1), # 锁定右侧最后一列
+    autoWidth = FALSE,        # 禁用 DT 默认的诡异自动算宽
+    order = list(list(5, 'desc')), 
+    # 🎯 精准像素级列宽分配，防止放大缩小变形错位
+    columnDefs = list(
+      list(targets = 0, title = "行政区", width = '100px'),
+      list(targets = 1, title = "总人口数", width = '110px'),      
+      list(targets = 2, title = "老年人口数", width = '110px'),       
+      list(targets = 3, title = "老龄化率", width = '120px'),
+      list(targets = 4, title = "养老设施数", width = '100px'),
+      list(targets = 5, title = "资源赤字得分", width = '140px')
+    ),
+    # 🔥 核心大屏幕网格线与 Sticky 右侧强刷注入
+    initComplete = JS(
+      "function(settings, json) {",
+      # 强制表格容器采用固定布局，不允许列宽私自越界变形
+      "$(this.api().table().node()).css({",
+      "  'table-layout': 'fixed',",
+      "  'width': '100% !important',",
+      "  'background-color': '#0B132B'",
+      "});",
+      # 统一全局字体、字号、基础白字
+      "$(this.api().table().container()).css({",
+      "  'font-family': 'Malgun Gothic, Arial, sans-serif',",
+      "  'font-size': '12px',",
+      "  'color': '#FFFFFF'",
+      "});",
+      # 表头（列名）网格线追加与无缝深色底
+      "$(this.api().table().header()).find('th').css({",
+      "  'padding': '8px 10px',",
+      "  'font-size': '12px',",
+      "  'color': '#FFFFFF',",
+      "  'font-weight': 'bold',",
+      "  'border': '1px solid #1E293B',",  # 🛠️ 添加表头完整的四边网格线
+      "  'background-color': '#0B132B'",
+      "});",
+      # 单元格横竖网格线补全、文本垂直居中
+      "$(this.api().table().body()).find('td').css({",
+      "  'padding': '6px 10px',",
+      "  'color': '#E2E8F0',",
+      "  'vertical-align': 'middle',",
+      "  'border': '1px solid #1E293B',",  # 🛠️ 补全单元格横向、纵向所有网格分割线
+      "  'background-color': '#0B132B'",
+      "});",
+      # 🛠️ 终极物理置顶：强制让最右侧一列在小图/未放大状态下也具备粘性固定效果
+      "var tableId = settings.sTableId;",
+      "$('#' + tableId + ' th:last-child').css({ 'position': 'sticky', 'right': '0', 'z-index': '10', 'background-color': '#0B132B' });",
+      "$('#' + tableId + ' td:nth-child(6)').css({ 'position': 'sticky', 'right': '0', 'z-index': '9', 'background-color': '#0B132B' });",
+      # 搜索框暗夜美化
+      "$('.dataTables_filter label').css({'color': '#94A3B8', 'font-size': '12px'});",
+      "$('.dataTables_filter input').css({",
+      "  'font-size': '11px',",
+      "  'color': '#FFFFFF',",
+      "  'background-color': '#1E293B',",
+      "  'border': '1px solid #334155',",
+      "  'border-radius': '4px',",
+      "  'height': '22px'",
+      "});",
+      "}"
+    )
+  )
+) %>%
+  # ✨ 数据格式化
+  formatCurrency('elderly', currency = "", interval = 3, mark = ",", digits = 0, before = FALSE) %>%
+  formatCurrency('total_pop', currency = "", interval = 3, mark = ",", digits = 0, before = FALSE) %>%
+  formatPercentage('elderly_rate', digits = 2) %>%
+  formatRound('deficit_score', digits = 2) %>%
+  
+  # ✨ 老龄化率进度条
+  formatStyle(
+    'elderly_rate',
+    color = '#FFFFFF',
+    background = styleColorBar(c(0, max(final_table_data$elderly_rate, na.rm=TRUE)), '#D97706'),
+    backgroundSize = '95% 75%', 
+    backgroundRepeat = 'no-repeat',
+    backgroundPosition = 'center'
+  ) %>%
+  
+  # ✨ 资源赤字得分进度条（颜色加深，文字高亮白）
+  formatStyle(
+    'deficit_score',
+    color = '#FFFFFF',
+    background = styleColorBar(c(0, max(final_table_data$deficit_score, na.rm=TRUE)), '#DC2626'),
+    backgroundSize = '95% 75%', 
+    backgroundRepeat = 'no-repeat',
+    backgroundPosition = 'center'
+  ) %>%
+  
+  # ✨ 高危行联动背景遮罩（使用更淡的红色避免吃掉网格线）
+  formatStyle(
+    'deficit_score',
+    target = 'row',
+    backgroundColor = styleInterval(danger_threshold, c('transparent', 'rgba(239, 68, 68, 0.12)')),
+    fontWeight = styleInterval(danger_threshold, c('normal', 'bold'))
+  ) %>%
+  # ✨ 高危行的基础文字转为醒目红白
+  formatStyle(
+    c('district', 'total_pop', 'elderly'),
+    valueColumns = 'deficit_score',
+    color = styleInterval(danger_threshold, c('#E2E8F0', '#FCA5A5'))
+  )
+
+# 6. 查看无懈可击的大屏最终效果
+interactive_table
+```
+
+
+
+### Column {width=50%}
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+#| out.width: "100%"
+#| out.height: "650px"
+
+# 1. 清空内存，防止旧缓存符号干扰
+rm(list = intersect(ls(), c("map", "final_map", "seoul_districts", "hospitals", "clinics")))
+
+# 2. 加载核心工具包
+library(readxl)
+library(leaflet)
+library(dplyr)
+library(sf)
+library(htmlwidgets)
+library(htmltools)
+
+# 3. 基础路径配置
+base_dir      <- "D:/Study/AI_class/26.1lastpre/"
+path_hospital <- paste0(base_dir, "hospital.xlsx")
+path_clinic   <- paste0(base_dir, "clinic.xlsx")
+path_shp      <- paste0(base_dir, "seoul.shp")
+
+# 4. 读取空间数据
+seoul_shp_raw <- sf::st_read(path_shp, quiet = TRUE)
+seoul_districts <- sf::st_transform(seoul_shp_raw, crs = 4326)
+
+# 智能捕捉区名列
+name_col <- names(seoul_districts)[sapply(seoul_districts, function(col) any(grepl("구", col)))]
+if(length(name_col) > 0) {
+  seoul_districts$standard_name <- seoul_districts[[name_col[1]]]
+} else {
+  seoul_districts$standard_name <- seoul_districts[[1]]
+}
+
+# 5. 读取医疗数据
+hospitals_raw <- if(file.exists(path_hospital)) read_excel(path_hospital) else NULL
+clinics_raw   <- if(file.exists(path_clinic)) read_excel(path_clinic) else NULL
+
+# ==============================================================================
+# 🟩 6. 核心：严格绑定表格字段，删除“所属区”，展示所有其他关键数据
+# ==============================================================================
+process_facility_data <- function(df) {
+  if(is.null(df)) return(NULL)
+  
+  # 基础清洗：剔除经纬度缺失值并去重
+  res <- df %>%
+    filter(!is.na(lng) & !is.na(lat)) %>%
+    distinct(lng, lat, .keep_all = TRUE)
+  
+  if(nrow(res) == 0) return(NULL)
+  
+  # 逐行构建悬停富文本（严格适配您的表格列名）
+  build_html_label <- function(row) {
+    # 1. 机构名称 (name)
+    html_str <- paste0("✨ <strong>名称:</strong> ", ifelse(is.na(row[["name"]]), "暂无", row[["name"]]))
+    
+    # 2. 医疗类别 (variety)
+    if("variety" %in% names(row) && !is.na(row[["variety"]])) {
+      html_str <- paste0(html_str, "<br/>🏥 <strong>类别:</strong> ", row[["variety"]])
+    }
+    
+    # 3. 电话号码 (number)
+    if("number" %in% names(row) && !is.na(row[["number"]])) {
+      html_str <- paste0(html_str, "<br/>📞 <strong>电话:</strong> ", row[["number"]])
+    }
+    
+    # 4. 详细地址 (address)
+    if("address" %in% names(row) && !is.na(row[["address"]])) {
+      html_str <- paste0(html_str, "<br/>📍 <strong>地址:</strong> ", row[["address"]])
+    }
+    
+    return(html_str)
+  }
+  
+  # 使用 htmltools 安全转化为 HTML 对象列表，死锁 jsonlite 报错机制
+  label_list <- lapply(seq_len(nrow(res)), function(i) {
+    htmltools::HTML(build_html_label(res[i, ]))
+  })
+  
+  res$labels <- label_list
+  return(res)
+}
+
+hospitals <- process_facility_data(hospitals_raw)
+clinics   <- process_facility_data(clinics_raw)
+
+# 7. 动态计算气泡半径（基于医院面积）
+if (!is.null(hospitals)) {
+  area_num <- as.numeric(hospitals$area)
+  area_num[is.na(area_num)] <- min(area_num, na.rm = TRUE)
+  scaled <- sqrt(area_num)
+  min_r <- 5; max_r <- 22
+  if (max(scaled) == min(scaled)) {
+    hospitals$radius_size <- min_r
+  } else {
+    hospitals$radius_size <- min_r + (scaled - min(scaled)) / (max(scaled) - min(scaled)) * (max_r - min_r)
+  }
+}
+if (!is.null(clinics)) {
+  clinics$radius_size <- 6
+}
+
+# 8. 锁定首尔地图四至边界框
+seoul_bbox <- sf::st_bbox(seoul_districts)
+
+# 9. 组装 Leaflet 地图
+map <- leaflet(
+  options = leafletOptions(
+    zoomControl = TRUE,
+    dragging = TRUE,
+    scrollWheelZoom = TRUE,
+    doubleClickZoom = TRUE,
+    boxZoom = TRUE
+  )
+) %>%
+  addProviderTiles(providers$CartoDB.Positron) %>%
+  fitBounds(
+    lng1 = as.numeric(seoul_bbox[["xmin"]]), lat1 = as.numeric(seoul_bbox[["ymin"]]),
+    lng2 = as.numeric(seoul_bbox[["xmax"]]), lat2 = as.numeric(seoul_bbox[["ymax"]]),
+    options = list(padding = c(0, 0))
+  ) %>%
+  addPolygons(
+    data = seoul_districts,
+    weight = 1.5, color = "#555555", fillColor = "#666666", fillOpacity = 0.08,
+    highlightOptions = highlightOptions(weight = 3, color = "#000000", fillOpacity = 0.15),
+    label = ~standard_name,
+    labelOptions = labelOptions(style = list("font-size"="13px", "font-weight"="bold")),
+    group = "首尔本地区划"
+  )
+
+# 10. 安全载入带有【多信息悬停窗】的点标记层
+if (!is.null(hospitals) && nrow(hospitals) > 0) {
+  map <- map %>% addCircleMarkers(
+    data = hospitals, lng = ~lng, lat = ~lat, radius = ~radius_size,
+    color = "#1E88E5", fillColor = "#1E88E5", fillOpacity = 0.7, stroke = TRUE, weight = 1,
+    label = ~labels,
+    labelOptions = labelOptions(style = list("font-size"="12px", "padding"="10px", "line-height"="1.5")),
+    group = "医院 (Hospital)"
+  )
+}
+
+if (!is.null(clinics) && nrow(clinics) > 0) {
+  map <- map %>% addCircleMarkers(
+    data = clinics, lng = ~lng, lat = ~lat, radius = ~radius_size,
+    color = "#FF5722", fillColor = "#FF5722", fillOpacity = 0.6, stroke = TRUE, weight = 1,
+    label = ~labels,
+    labelOptions = labelOptions(style = list("font-size"="12px", "padding"="10px", "line-height"="1.5")),
+    group = "诊所 (Clinic)"
+  )
+}
+
+# 11. 利用 Javascript 强制破除 Quarto padding 缝隙，实现完美撑满卡片
+final_map <- map %>%
+  htmlwidgets::onRender("
+    function(el, x) {
+      el.style.padding = '0px';
+      el.style.margin = '0px';
+      var cardBody = el.closest('.card-body');
+      if(cardBody) {
+         cardBody.style.padding = '0px';
+         cardBody.style.margin = '0px';
+      }
+      setTimeout(function() {
+        this.invalidateSize();
+      }.bind(this), 200);
+    }
+  ")
+
+final_map
+```
+

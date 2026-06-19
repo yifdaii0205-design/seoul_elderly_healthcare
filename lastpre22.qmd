@@ -1,0 +1,1191 @@
+---
+title: "서울시 노인 인구와 의료 수급 대시보드"
+author: Dai Yifan
+format:
+  dashboard:
+    logo: seoul-national-university.png
+    expandable: false
+    orientation: rows
+    nav-buttons: 
+      - icon: envelope
+        href: mailto:yif_daii0205@snu.ac.kr
+        aria-label: Mail
+    scrolling: true
+    theme:
+      - cosmo
+      - custom.scss
+output-file: "index.html"    
+---
+## Row {height=520px}
+### Column {width=28%} 
+```{r}
+#| title: "서울시 노인 인구 및 의료자원 배분 동향"
+#| classes: elderly-chart
+# ==============================================================================
+#  1.패키지 불러오기 및 데이터 집계 导入包与数据聚合
+# ==============================================================================
+library(tidyverse)
+library(readxl)
+library(echarts4r)
+
+# 1) 노인 인구 데이터 人口数据 (2020-2025)
+df_pop_raw <- read_excel("D:/Study/AI_class/26.1lastpre/seoul_population.xlsx")
+df_pop_summary <- df_pop_raw %>%
+  group_by(year) %>%
+  summarise(
+    seoul_elderly_total = sum(elderly_population, na.rm = TRUE) / 100000, # 单位：十万名
+    seoul_aging_rate    = (sum(elderly_population, na.rm = TRUE) / sum(total_population, na.rm = TRUE)) * 100
+  ) %>%
+  ungroup()
+
+# 2) 의료기관 데이터 设施数据 (2020-2024)
+df_fac_raw <- read_excel("D:/Study/AI_class/26.1lastpre/seoul_facility_data.xlsx")
+df_fac_summary <- df_fac_raw %>%
+  group_by(year) %>%
+  summarise(
+    seoul_facility_total  = sum(facility_count, na.rm = TRUE),
+    seoul_elderly_for_fac = sum(elderly_population, na.rm = TRUE),
+    seoul_deficit_score   = seoul_elderly_for_fac / seoul_facility_total
+  ) %>%
+  ungroup() %>%
+  filter(year <= 2024)
+
+
+# ==============================================================================
+# 2. ECharts에서 직접 사용할 수 있는 데이터 배열로 변환 转变成Echarts可以看懂的纯数据列表
+# ==============================================================================
+years_pop     <- as.character(df_pop_summary$year)
+elderly_total <- round(df_pop_summary$seoul_elderly_total, 2)
+aging_rate    <- round(df_pop_summary$seoul_aging_rate, 2)
+
+years_fac      <- as.character(df_fac_summary$year)
+facility_total <- df_fac_summary$seoul_facility_total
+deficit_score  <- round(df_fac_summary$seoul_deficit_score, 2)
+
+
+# ==============================================================================
+# 3. ECharts 전체 레이아웃 및 시각화 옵션 구성 (native_option) 配置双网格大屏
+# ==============================================================================
+native_option <- list(      
+  title = list(   
+    list(
+      text = "서울시 노인 인구 규모 및 비율 변동 추이",
+      left = "center",
+      top = "0%", 
+      textStyle = list(color = "#1E293B", fontSize = 14, fontWeight = "bold")
+    ),
+    list(
+      text = "서울시 의료기관 공급 및 기관당 평균 노인 수 변동 추이",
+      left = "center",
+      top = "53%",
+      textStyle = list(color = "#1E293B", fontSize = 14, fontWeight = "bold")
+    )
+  ),
+  
+  # Tooltip(툴팁) 설정
+  tooltip = list(
+    trigger = "axis", 
+    confine = TRUE, 
+    axisPointer = list( 
+      type = "line", 
+      lineStyle = list(color = "rgba(100,116,139,0.6)", width = 1, type = "dashed")
+    ),
+    formatter = htmlwidgets::JS(" 
+      function (params) {
+        let res = '<span style=\"color:#1E293B; font-weight:bold;\">' + params[0].name + '</span><br/>';
+        params.forEach(function (item) {
+          let value = item.value;
+          if (item.seriesName.includes('노인 인구 비율')) {
+              value += '%';
+            } else if (item.seriesName.includes('의료기관당 노인 수')) {
+              value = parseFloat(value).toFixed(2);
+            } else if (item.seriesName.includes('노인 인구 총수')) {
+              value = parseFloat(value).toFixed(2);
+            }
+          
+          let trueColor = item.borderColor;
+          let correctedMarker = item.marker.replace(/background-color:[^;'\"]+/g, 'background-color:' + trueColor);
+          res += '<span style=\"color:#475569;\">' + correctedMarker + item.seriesName + ': <b>' + value + '</b></span><br/>';
+        });
+        return res;
+      }
+    "),
+    backgroundColor = "rgba(255, 255, 255, 0.95)", 
+    borderColor = "#E2E8F0",
+    borderWidth = 1,
+    textStyle = list(size = 12, color = "#1E293B")
+  ),
+  
+  # 두 개의 그래프 레이아웃 설정
+  grid = list(
+    list(top = "12%", height = "33%", left = "10%", right = "10%", containLabel = FALSE), 
+    list(top = "66%", height = "33%", left = "10%", right = "10%", bottom = "2%", containLabel = FALSE)
+  ),
+  
+  
+  xAxis = list(
+    list(type = "category", gridIndex = 0, data = years_pop, boundaryGap = TRUE, 
+         axisLine = list(lineStyle = list(color = "#64748B")), axisLabel = list(color = "#475569")),
+    list(type = "category", gridIndex = 1, data = years_fac, boundaryGap = TRUE, 
+         axisLine = list(lineStyle = list(color = "#64748B")), axisLabel = list(color = "#475569"))
+  ),
+  
+  
+  yAxis = list(
+    list(type = "value", scale = TRUE, gridIndex = 0, name = "노인인구수(10만)", 
+         nameTextStyle = list(color = "#475569"), axisLabel = list(color = "#475569"),
+         axisLine = list(show = FALSE), 
+         splitLine = list(lineStyle = list(color = "rgba(0,0,0,0.12)"))), 
+    list(type = "value", scale = TRUE, gridIndex = 0, name = "노인인구비율(%)", position = "right", 
+         nameTextStyle = list(color = "#475569"), axisLabel = list(formatter = "{value}%", color = "#475569"), 
+         axisLine = list(show = FALSE), 
+         splitLine = list(show = FALSE)),
+    list(type = "value", scale = TRUE, gridIndex = 1, name = "의료기관수(개)", 
+         nameTextStyle = list(color = "#475569"), axisLabel = list(color = "#475569"),
+         axisLine = list(show = FALSE), 
+         splitLine = list(lineStyle = list(color = "rgba(0,0,0,0.12)"))),
+    list(type = "value", scale = TRUE, gridIndex = 1, name = "기관당 노인수(명)", position = "right", 
+         nameTextStyle = list(color = "#475569"), axisLabel = list(color = "#475569"),
+         axisLine = list(show = FALSE), 
+         splitLine = list(show = FALSE))
+  ),
+  
+  # 네 개의 추세선(Line Series) 설정
+  series = list(
+    list(
+      name = "노인 인구 총수", type = "line", xAxisIndex = 0, yAxisIndex = 0, data = elderly_total, smooth = TRUE, 
+      symbol = "circle", symbolSize = 7,
+      lineStyle = list(color = "#fdcc8a", width = 2), 
+      itemStyle = list(color = "#FFFFFF", borderColor = "#fdcc8a", borderWidth = 2)
+    ),
+    list(
+      name = "노인 인구 비율", type = "line", xAxisIndex = 0, yAxisIndex = 1, data = aging_rate, smooth = TRUE, 
+      symbol = "circle", symbolSize = 7,
+      lineStyle = list(color = "#fc8d59", width = 2),
+      itemStyle = list(color = "#FFFFFF", borderColor = "#fc8d59", borderWidth = 2)
+    ),
+    
+
+    list(
+      name = "의료기관 수", type = "line", xAxisIndex = 1, yAxisIndex = 2, data = facility_total, smooth = TRUE, 
+      symbol = "circle", symbolSize = 7,
+      lineStyle = list(color = "#41b6c4", width = 2),
+      itemStyle = list(color = "#FFFFFF", borderColor = "#41b6c4", borderWidth = 2)
+    ),
+    list(
+      name = "의료기관당 노인 수", type = "line", xAxisIndex = 1, yAxisIndex = 3, data = deficit_score, smooth = TRUE, 
+      symbol = "circle", symbolSize = 7,
+      lineStyle = list(color = "#a1dab4", width = 2),
+      itemStyle = list(color = "#FFFFFF", borderColor = "#a1dab4", borderWidth = 2)
+    )
+  )
+)
+
+# ==============================================================================
+# 4. 차트 출력 输出
+# ==============================================================================
+e_charts() %>% 
+  e_list(native_option)
+
+```
+
+
+### Column {width=37%}
+```{r}
+#| title: "서울시 자치구별 노인 인구 밀도 분포"
+library(dplyr)
+library(sf)
+library(echarts4r)
+library(jsonlite)
+library(htmlwidgets)
+library(htmltools)
+
+# ==============================================================================
+# 1. 데이터 불러오기 및 전처리(Data Preprocessing) 读取并清洁数据
+# ==============================================================================
+file_path <- "D:/Study/AI_class/26.1lastpre/seoul_map_elderly_data.rds"
+seoul_data <- readRDS(file_path)
+seoul_data <- seoul_data %>% 
+  filter(year %in% 2020:2025) %>% 
+  mutate(
+    district = trimws(as.character(district)),
+    year = as.numeric(year)
+  ) %>% 
+  arrange(year, district)
+
+#반복 처리와 연도 전환에 사용할 6개 연도를 벡터로 저장 创建一个纯数字向量，保存我们要循环和展示的 6 个年份
+years_list <- 2020:2025
+
+global_min_density <- min(seoul_data$elderly_density, na.rm = TRUE)
+global_max_density <- max(seoul_data$elderly_density, na.rm = TRUE)
+step_len <- (global_max_density - global_min_density) / 5
+orrd_colors <- c("#fef0d9", "#fdcc8a", "#fc8d59", "#e34a33", "#b30000")
+
+# ==============================================================================
+# 2.  GeoJSON 형식의 지도 베이스맵(Base Map) 생성（2020） 提取标准的 GeoJSON 底图
+# ==============================================================================
+geo_sample <- seoul_data %>% filter(year == 2020)
+temp_json <- tempfile(fileext = ".json")
+sf::st_write(geo_sample, temp_json, driver = "GeoJSON", delete_dsn = TRUE, quiet = TRUE)
+seoul_geojson <- jsonlite::fromJSON(temp_json, simplifyVector = FALSE)
+
+#각 자치구의 고유 ID와 표시 이름(properties$name)을 행정구 이름으로 통일
+#将各区的唯一标识符 id和展示名称 properties$name 属性重写为韩文名
+for(i in 1:length(seoul_geojson$features)) {
+  curr_district <- trimws(as.character(seoul_geojson$features[[i]]$properties$district))
+  seoul_geojson$features[[i]]$id <- curr_district
+  seoul_geojson$features[[i]]$properties$name <- curr_district
+}
+
+# ==============================================================================
+# 3. 6개 연도의 데이터를 하나의 구조로 구성 将 6 年 data 打包
+# ==============================================================================
+map_master_data <- list()
+#연도별 자치구 노인 인구 밀도 데이터를 저장 按年份放入各区密度数据
+for(y in years_list) {
+  y_data <- seoul_data %>% filter(year == y)
+  density_pairs <- lapply(1:nrow(y_data), function(i) {
+    list(name = y_data$district[i], value = y_data$elderly_density[i])
+  })
+  #등간격(Equal Interval) 분류 구간 생성 划分区间
+  breaks <- seq(global_min_density, global_max_density, length.out = 6)
+  #각 밀도 등급에 속하는 자치구 수 계산 计算每个区间有几个区
+  counts <- hist(y_data$elderly_density, breaks = breaks, plot = FALSE)$counts
+  #하나의 데이터 구조로 통합 合并
+  map_master_data[[as.character(y)]] <- list(
+    density = density_pairs,
+    count_lookup = setNames(as.list(y_data$elderly), y_data$district),
+    hist_counts = counts  
+  )
+}
+# JavaScript에서 사용할 JSON 형식으로 변환 变成网页 JSON 字符串
+master_data_json <- jsonlite::toJSON(map_master_data, auto_unbox = TRUE)
+
+# ==============================================================================
+# 4. ECharts 시각화 옵션 구성 配置 ECharts 主体
+# ==============================================================================
+init_counts <- map_master_data[["2020"]]$hist_counts
+
+my_option <- list(
+  # 그래프 레이아웃(Grid) 설정
+  grid = list(
+    left = "25px",      
+    top = "100px",      
+    width = "100px",
+    height = "50px",
+    containLabel = FALSE,
+    z = 10              
+  ),
+  xAxis = list(
+    type = "category",
+    data = c("1", "2", "3", "4", "5"), 
+    axisLabel = list(show = FALSE),     
+    axisTick = list(show = FALSE),
+    axisLine = list(lineStyle = list(color = "#cbd5e1"))
+  ),
+  yAxis = list(
+    type = "value",
+    max = 12,   
+    interval = 4,
+    splitLine = list(
+      show = TRUE, 
+      lineStyle = list(color = "#e2e8f0", type = "solid") 
+    ),     
+    axisLabel = list(fontSize = 9, color = "#64748b", margin = 4),
+    axisLine = list(show = TRUE, lineStyle = list(color = "#cbd5e1"))
+  ),
+  
+  # 노인 인구 밀도 지도(Map)
+  series = list(
+    list(
+      id = "seoul_main_map",
+      name = "서울시 노인 밀도",
+      type = "map",
+      map = "Seoul",
+      roam = FALSE,
+      zoom = 1.05,
+      layoutCenter = c('50%', '53%'),   
+      layoutSize = "100%",
+      emphasis = list(
+        label = list(
+          show = TRUE, 
+          color = "#1e293b",       
+          fontWeight = "bold"
+        ),
+        itemStyle = list(
+          areaColor = "#ffffff",   
+          borderColor = "#cbd5e1", 
+          borderWidth = 2        
+        )
+      ),
+      data = map_master_data[["2020"]]$density
+    ),
+    
+    # 밀도 등급별 자치구 수 막대그래프
+    list(
+      id = "density_hist",
+      type = "bar",
+      barWidth = "70%",
+      tooltip = list(show = FALSE),
+      z = 10,           
+      data = lapply(1:5, function(i) {
+        list(value = init_counts[i], itemStyle = list(color = orrd_colors[i]))
+      })
+    )
+  ),
+  
+  # 등간격(Equal Interval) 범례 설정
+  visualMap = list(
+    type = "piecewise",
+    splitNumber = 5,
+    left = "8px",      
+    top = "3px",        
+    itemWidth = 20,
+    itemHeight = 12,
+    itemGap = 2,       
+    inverse = FALSE,    
+    z = 10,              
+    textStyle = list(fontSize = 11, color = "#334155", fontFamily = "sans-serif"),
+    pieces = list(
+      list(min = global_min_density + step_len * 4, max = global_max_density, 
+           label = paste0(round(global_min_density + step_len * 4), " +"), color = orrd_colors[5]),
+      list(min = global_min_density + step_len * 3, max = global_min_density + step_len * 4, 
+           label = paste0(round(global_min_density + step_len * 3), " - ", round(global_min_density + step_len * 4)), color = orrd_colors[4]),
+      list(min = global_min_density + step_len * 2, max = global_min_density + step_len * 3, 
+           label = paste0(round(global_min_density + step_len * 2), " - ", round(global_min_density + step_len * 3)), color = orrd_colors[3]),
+      list(min = global_min_density + step_len, max = global_min_density + step_len * 2, 
+           label = paste0(round(global_min_density + step_len), " - ", round(global_min_density + step_len * 2)), color = orrd_colors[2]),
+      list(min = global_min_density, max = global_min_density + step_len, 
+           label = paste0(round(global_min_density), " - ", round(global_min_density + step_len)), color = orrd_colors[1])
+    )
+  ),
+  
+  # 툴팁(Tooltip)
+  tooltip = list(
+    trigger = "item",
+    formatter = htmlwidgets::JS(paste0("
+      function(params) {
+        if(params.componentSubtype === 'bar') return ''; 
+        var master = ", master_data_json, ";
+        var currentYear = window.selected_seoul_year || '2020';
+        var name = params.name;
+        var density = params.value;
+        var yearData = master[currentYear];
+        var count = (yearData && yearData.count_lookup && yearData.count_lookup[name]);
+        return '<b>' + name + ' (' + currentYear + '년)</b><br/>' +
+               '노인 인구 밀도: ' + density + ' 명/㎢<br/>' +
+               '노인 인구 수: ' + count + ' 명';
+      }
+    "))
+  )
+)
+
+# ==============================================================================
+# 5. HTML 및 JavaScript 기반 사용자 인터페이스(UI) 추가 网页外挂注入 
+# ==============================================================================
+# 5.1 우측 상단 연도 선택 버튼 추가 右上角年份单选
+html_box <- htmltools::tags$div(
+  style = "position: absolute; top: 55px; right: 15px; z-index: 999; 
+           background: rgba(255, 255, 255, 0.85) !important; 
+           padding: 6px 10px !important; 
+           border-radius: 8px !important; 
+           box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06) !important; 
+           border: 1px solid rgba(226, 232, 240, 0.8) !important; 
+           font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+           width: auto !important; 
+           max-width: 95px !important; 
+           min-width: 0 !important;",
+  
+  htmltools::tags$style(htmltools::HTML("
+    .mini-vertical-item {
+      margin: 3px 0 !important;
+      padding: 0 !important;
+      display: flex !important; 
+      flex-direction: row !important;  
+      align-items: center !important; 
+      cursor: pointer !important;
+      width: 100% !important;
+    }
+    .mini-radio-dot {
+      appearance: none !important;
+      -webkit-appearance: none !important;
+      width: 10px !important;    
+      height: 10px !important;
+      border: 1.5px solid #cbd5e1 !important;
+      border-radius: 50% !important;
+      outline: none !important;
+      margin: 0 6px 0 0 !important;   
+      padding: 0 !important;
+      cursor: pointer !important;
+      flex-shrink: 0 !important;         
+      transition: all 0.15s ease-in-out;
+    }
+    .mini-radio-dot:checked {
+      border-color: #f46d43 !important;
+      background-color: #d73027 !important; 
+      box-shadow: 0 0 0 2px rgba(244, 109, 67, 0.2) !important;
+    }
+    .mini-text-label {
+      font-size: 11px !important;         
+      font-weight: bold !important; 
+      color: #475569 !important;
+      cursor: pointer !important; 
+      user-select: none !important; 
+      white-space: nowrap !important;    
+      margin: 0 !important;
+      padding: 0 !important;
+      line-height: 1.2 !important;
+    }
+    .mini-radio-dot:checked + .mini-text-label {
+      color: #d73027 !important;         
+    }
+  ")),
+  #연도 선택 버튼 생성 给选项注入数据
+  lapply(years_list, function(y) {
+    htmltools::tags$label(
+      `for` = paste0("radio_", y),
+      class = "mini-vertical-item",
+      htmltools::tags$input(
+        type = "radio", 
+        name = "year_select", 
+        class = "mini-radio-dot",
+        id = paste0("radio_", y),
+        value = y,
+        checked = if(y == 2020) "checked" else NULL
+      ),
+      htmltools::tags$span(
+        class = "mini-text-label",
+        paste0(y, "년")
+      )
+    )
+  })
+)
+
+# 5.2 좌측 상단 범례(Legend) 디자인 左上角精致外框
+legend_border_box <- htmltools::tags$div(
+  style = "position: absolute; top: 50px; left: 13px; width: 157px; height: 180px; 
+           z-index: 1; 
+           background: transparent !important; 
+           border: 1px solid rgba(226, 232, 240, 0.9) !important; 
+           border-radius: 8px !important; 
+           box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05) !important; 
+           pointer-events: none !important; 
+           padding: 6px 10px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-start;",
+  
+  htmltools::tags$div(
+    style = "font-size: 11px !important; font-weight: bold !important; color: #1e293b !important;
+             margin-bottom: 2px !important; font-family: sans-serif !important; z-index: 1000;",
+    htmltools::HTML("노인 인구 밀도(명/㎢)")
+  )
+)
+
+# 5.3 최종 렌더링(Rendering) 및 연동(JavaScript) 기능 구현 组合渲染输出与联动脚本
+e_charts() %>% 
+  e_map_register("Seoul", seoul_geojson) %>% 
+  e_list(my_option) %>% 
+  htmlwidgets::appendContent(html_box) %>% 
+  htmlwidgets::appendContent(legend_border_box) %>% 
+  htmlwidgets::onRender(paste0("
+    function(el, x) {
+      var chart = echarts.getInstanceByDom(el);
+      var masterData = ", master_data_json, ";
+      var colors = ['#fef0d9', '#fdcc8a', '#fc8d59', '#e34a33', '#b30000'];
+      window.selected_seoul_year = '2020';
+      
+    //이벤트 리스너(Event Listener)를 등록하여 연도 변경 감지 注入监听器 关注用户切换
+      document.querySelectorAll('input[name=\"year_select\"]').forEach(function(radio) {
+        radio.addEventListener('change', function(e) {
+          var targetYear = e.target.value;
+          window.selected_seoul_year = targetYear;
+          
+          // 막대그래프 데이터 갱신
+          var newHistCounts = masterData[targetYear].hist_counts;
+          var newBarData = [];
+          for(var i=0; i<5; i++) {
+            newBarData.push({
+              value: newHistCounts[i],
+              itemStyle: { color: colors[i] }
+            });
+          }
+          // 지도와 막대그래프를 동시에 갱신
+          chart.setOption({
+            series: [
+              { id: 'seoul_main_map', data: masterData[targetYear].density },
+              { id: 'density_hist', data: newBarData }
+            ]
+          });
+        });
+      });
+    }
+  "))
+```
+
+
+### Column {width=35%}
+```{r}
+#| title: "서울시 자치구별 노인 의료 수급 관계 변화"
+
+library(tidyverse)
+library(echarts4r)
+library(readxl)
+
+# ==============================================================================
+# 1. 데이터를 정제하고 시각화에 사용할 형태로 구성 数据高精度清洗和组装
+# ==============================================================================
+data_path <- "D:/Study/AI_class/26.1lastpre/seoul_facility_data.xlsx"
+raw_data <- read_xlsx(data_path)
+
+set3_6_colors <- c("#8dd3c7", "#ffffb3", "#bebada", "#fb8072", "#80b1d3", "#fdb462")
+
+clean_data <- raw_data %>%
+  set_names(c("year", "district", "total_population", "elderly_population", "facility_count")) %>%
+  filter(!is.na(year)) %>%
+  mutate(
+    year = as.numeric(year),
+    total_population = as.numeric(str_remove_all(total_population, "[, ]")),
+    elderly_population = as.numeric(str_remove_all(elderly_population, "[, ]")),
+    facility_count = as.numeric(str_remove_all(facility_count, "[, ]")),
+    elderly_rate = round((elderly_population / total_population) * 100, 2)
+  )
+
+# 행정구별로 고정된 6개의 색상을 할당하여 연도 전환 시에도 동일한 색상이 유지되도록 설정 根据行政区分配固定的 6 色索引
+districts_vec <- unique(clean_data$district)
+district_color_map <- tibble(
+  district = districts_vec,
+  color_assigned = set3_6_colors[(0:(length(districts_vec)-1) %% length(set3_6_colors)) + 1]
+)
+clean_data <- clean_data %>% left_join(district_color_map, by = "district")
+years_vec <- sort(unique(clean_data$year))
+
+# 연도별 데이터를 저장하기 위한 다차원 데이터 구조(List)를 생성 组装纯净的多维数据包,先创建两个list装内容
+json_data_list <- list() 
+yearly_slopes <- list() 
+# 해당 연도의 데이터를 추출하여 저장 获取某一年的数据，存入
+for(i in 1:length(years_vec)){
+  current_year <- years_vec[i]
+  year_df <- clean_data %>% filter(year == current_year)
+  
+  total_elderly_year <- sum(year_df$elderly_population, na.rm = TRUE)
+  total_facility_year <- sum(year_df$facility_count, na.rm = TRUE)
+  yearly_slopes[[as.character(current_year)]] <- total_facility_year / total_elderly_year
+  
+  # 25개 자치구의 데이터를 저장 25区数据，存入
+  year_series <- list()
+  for(j in 1:length(districts_vec)){
+    d_df <- year_df %>% filter(district == districts_vec[j])
+    if(nrow(d_df) > 0){
+      year_series[[districts_vec[j]]] <- list(
+        coord = c(d_df$elderly_population, d_df$facility_count, d_df$elderly_rate),
+        color = d_df$color_assigned
+      )
+    } else {
+      year_series[[districts_vec[j]]] <- list(coord = c(0, 0, 0), color = "#8dd3c7")
+    }
+  }
+  json_data_list[[as.character(current_year)]] <- year_series
+}
+
+# ==============================================================================
+#  2. ECharts 기본 그래프를 구성 纯净底座配置，组装静态echarts
+# ==============================================================================
+base_chart <- e_charts() %>%
+  e_grid(left = "6%", right = "12%", top = "10%", bottom = "10%") %>%
+  e_x_axis(
+    name = "수요 (노인 인구 수/만 명)", nameLocation = "middle", nameGap = 35,
+    nameTextStyle = list(color = "#1E293B", fontSize = 12, fontWeight = "bold"), 
+    min = 0, 
+    max = max(clean_data$elderly_population) * 1.15,
+    splitLine = list(show = FALSE), 
+    axisLine = list(lineStyle = list(color = "#64748B")), 
+    axisLabel = list(
+      color = "#475569", fontSize = 11,
+      formatter = htmlwidgets::JS("function(val) { return val / 10000; }")
+    )
+  ) %>%
+  e_y_axis(
+    name = "공급 (의료기관 수)", nameLocation = "end", nameGap = 15,
+    nameTextStyle = list(color = "#1E293B", fontSize = 12, fontWeight = "bold"), 
+    min = 0, max = 3000, 
+    axisLine = list(lineStyle = list(color = "#64748B")),
+    axisLabel = list(color = "#475569", fontSize = 11),  
+    splitLine = list(show = FALSE) 
+  ) %>%
+  e_tooltip(
+    trigger = "item",
+    backgroundColor = "rgba(255, 255, 255, 0.98)", borderColor = "#CBD5E1",                     
+    textStyle = list(color = "#1E293B"),          
+    formatter = htmlwidgets::JS("function(p){ if(!p.value || p.value.length < 3) return ''; return '📍 <b>'+p.seriesName+'</b><br/>노인 인구: '+p.value[0].toLocaleString()+' 명<br/>의료기관: '+p.value[1].toLocaleString()+' 개<br/>노인 인구 비율: '+p.value[2]+' %';}")
+  ) %>%
+  e_legend(show = FALSE)
+
+# 각 자치구를 하나의 Scatter 시리즈(Series)로 생성 按区创建序列，装入25区
+for(d in districts_vec){
+  base_chart <- base_chart %>% e_scatter(facility_count, name = d, symbolSize = 25)
+}
+# 정리한 데이터를 ECharts 객체에 전달하여 JavaScript에서 사용할 수 있도록 설정 数据注入base_chart，进入js前端
+base_chart$x$customTimelineData <- json_data_list
+base_chart$x$customYears <- years_vec
+base_chart$x$customDistricts <- districts_vec
+base_chart$x$yearlySlopes <- yearly_slopes 
+
+# ==============================================================================
+#  3. JavaScript를 이용하여 동적 상호작용 구현 JS 原生引擎，动态图表
+# ==============================================================================
+final_chart <- htmlwidgets::onRender(base_chart, "
+function(el, x) {
+  el.style.backgroundColor = '#FFFFFF'; 
+  var chart = echarts.getInstanceByDom(el);  //생성된 ECharts 객체 가져오기 获取刚才的静态echarts
+  var years = x.customYears;
+  var districts = x.customDistricts;
+  var fullData = x.customTimelineData;
+  var slopesMap = x.yearlySlopes; 
+  
+  var xMaxVal = chart.getOption().xAxis[0].max || 120000;
+  var options_array = [];  //연도별 그래프 옵션 저장 存放各年份图表
+  
+  //연도별 공급-수요 기준선 계산 每个年份的斜率
+  for(var i=0; i<years.length; i++) {
+    var year_str = years[i].toString();
+    var currentSlope = slopesMap[year_str]; 
+    var yLineTarget = xMaxVal * currentSlope;
+    
+    //각 자치구의 버블(Scatter) 데이터 생성 每个区的气泡
+    var series_config = [];
+    for(var j=0; j<districts.length; j++) {
+      var name = districts[j];
+      var dataObj = fullData[year_str][name] || {coord: [0,0,0], color: '#8dd3c7'};
+      
+      //버블(Scatter) 스타일 설정 绘制气泡
+      var base_series = {
+        name: name,
+        data: [dataObj.coord],
+        type: 'scatter',
+        itemStyle: { 
+          color: dataObj.color, 
+          opacity: 0.88,
+          shadowBlur: 5,
+          shadowColor: 'rgba(0, 0, 0, 0.15)'
+        },
+        symbolSize: function(val) { 
+          var rate = val[2]; 
+          return Math.max(38, Math.pow(rate, 2.7) * 0.019); 
+        },
+        label: {show: false}
+      };
+      
+      //공급-수요 기준선(MarkLine) 추가 绘制斜率线
+      if (j === 0) {
+        base_series.markLine = {
+          silent: true,
+          symbol: ['none', 'none'],
+          lineStyle: { color: 'rgba(71, 85, 105, 0.45)', type: 'dashed', width: 1.5 },
+          data: [[{ coord: [0, 0] }, { coord: [xMaxVal, yLineTarget] }]]
+        };
+      }
+      series_config.push(base_series); //시리즈(Series)에 추가 数据打包
+    }
+    options_array.push({ series: series_config }); //연도별 옵션 배열에 저장 装入放映盒
+  }
+  
+  //Timeline 애니메이션 설정 放映功能
+  chart.setOption({
+    timeline: {
+      data: years.map(String),
+      axisType: 'category', orient: 'vertical', inverse: true, autoPlay: false, playInterval: 2000,
+      right: '-10px', top: '10%', bottom: '10%', width: '45',
+      lineStyle: { color: 'rgba(0, 0, 0, 0.08)', width: 2 }, 
+      label: { color: '#475569', fontSize: 11, position: 'left', formatter: function(v) { return v + ' '; } },
+      checkpointStyle: { color: '#1890ff', borderWidth: 2, borderColor: '#FFFFFF', symbolSize: 10 },
+      controlStyle: { show: true, itemSize: 18, color: '#475569', borderColor: '#475569' }
+    },
+    options: options_array //연도별 옵션 배열 선정 选择放映放映盒
+  });
+  
+  //그래프 크기 자동 조정 画面自由伸展
+  setTimeout(function() { window.dispatchEvent(new Event('resize')); }, 200);
+}
+")
+
+final_chart
+```
+
+
+## Row {height=520px}
+### Column {width=50%}
+```{r}
+#| title: "2026년 서울시 노인 인구 및 의료기관 현황 <br/><span style='font-size: 0.75rem; color: #777777; font-weight: 400; font-style: italic; margin-top: 4px; display: inline-block;'>*클릭 시 자치구별 의료기관 분포 확인</span>"
+library(DT)
+library(readxl)
+library(sf)
+library(dplyr)
+library(classInt)
+
+# 표 데이터를 읽고 전처리 读取清洗表格数据
+file_path <- "D:/Study/AI_class/26.1lastpre/seoul_table_2026.xlsx"
+seoul_data <- read_excel(file_path)
+seoul_data$district <- gsub(" ", "", seoul_data$district)
+
+# 행정구 경계 데이터를 읽고 각 자치구의 중심 좌표 계산 读取地图提取各行政区的中心坐标
+seoul_shp_raw <- sf::st_read("D:/Study/AI_class/26.1lastpre/seoul.shp", quiet = TRUE)
+seoul_districts_geo <- sf::st_transform(seoul_shp_raw, crs = 4326) #좌표계를 WGS84(EPSG:4326)로 변환 转坐标系
+name_col_geo <- names(seoul_districts_geo)[sapply(seoul_districts_geo, function(col) any(grepl("구", col)))] 
+seoul_districts_geo$standard_name <- gsub(" ", "", if(length(name_col_geo) > 0) seoul_districts_geo[[name_col_geo[1]]] else seoul_districts_geo[[1]])
+
+#중심 좌표 저장 中心坐标存入
+suppressWarnings({
+  centroids_geo <- sf::st_centroid(seoul_districts_geo) 
+})
+centroid_coords_geo <- sf::st_coordinates(centroids_geo)
+seoul_districts_geo$lon_center <- centroid_coords_geo[, 1]
+seoul_districts_geo$lat_center <- centroid_coords_geo[, 2]
+
+#전처리 : 고령화율 단위 변환 预处理：老龄化率转换
+if (max(seoul_data$elderly_rate, na.rm = TRUE) > 1) {
+  seoul_data$elderly_rate <- seoul_data$elderly_rate / 100
+}
+
+# 통계 데이터와 공간 좌표를 연결하여 최종 데이터 구성 精准关联地理坐标 最终数据包
+final_table_data <- seoul_data %>%
+  left_join(seoul_districts_geo %>% st_drop_geometry() %>% select(standard_name, lon_center, lat_center), by = c("district" = "standard_name")) %>%
+  as.data.frame()
+
+# ==============================================================================
+# Jenks 자연단절법(Jenks Natural Breaks)을 이용한 5단계 분류 및 색상 매핑 自然断点法
+# ==============================================================================
+custom_reds_colors <- c("#fcbba1", "#fc9272", "#fb6a4a", "#de2d26", "#a50f15")
+
+# 1. 5단계 분류 自然断点法分类一个机构的老人数
+scores <- as.numeric(final_table_data$deficit_score)
+jenks_breaks <- classInt::classIntervals(scores, n = 5, style = "jenks")
+
+# 2. 등급 정보와 색상을 데이터에 추가 标签和新色彩绑定到数据包
+final_table_data <- final_table_data %>%
+  mutate(
+    jenks_class = classInt::findCols(jenks_breaks),
+    jenks_color = custom_reds_colors[jenks_class]
+  )
+
+# 3. DataTable에 사용할 데이터 구성 组装前端数据集
+formatted_data <- final_table_data %>%
+  select(district, elderly, elderly_rate, facilities, deficit_score, 
+         lon_center, lat_center, jenks_class, jenks_color)
+
+# ==============================================================================
+# DT(DataTable) 생성 构建表格
+# ==============================================================================
+interactive_table <- datatable(
+  formatted_data, 
+  rownames = FALSE,          
+  filter = 'none', 
+  elementId = "seoul_2026_dt_table", 
+  escape = FALSE, 
+  options = list(
+    pageLength = 25, 
+    dom = 'ft', #검색창과 표만 표시 只保留搜索框和表格
+    autoWidth = FALSE,  
+    order = list(list(4, 'desc')), 
+    #각 열(Column) 설정 各列设置
+    columnDefs = list(
+      list(targets = 0, title = "자치구", width = '15%'),
+      list(targets = 1, title = "노인 인구 수", width = '20%'),      
+      # Pie Chart 饼图
+      list(
+        targets = 2, 
+        title = "노인인구비율",
+        width = '20%',
+        render = JS("
+          function(data, type, row, meta) {
+            if (type === 'display') {
+              var rate = parseFloat(data);
+              if (isNaN(rate)) return data;
+              
+              var percent = (rate * 100).toFixed(2);
+              var deg = percent * 3.6; 
+              
+              var pieStyle = 'width:24px; height:24px; border-radius:50%; ' +
+                             'background: conic-gradient(#fc8d59 0deg ' + deg + 'deg, #E2E8F0 ' + deg + 'deg 360deg); ' +
+                             'display:inline-block; flex-shrink:0; box-shadow: 0 1px 3px rgba(0,0,0,0.15);';
+              
+              return '<div style=\"display:flex; align-items:center; justify-content:center; gap:12px; width:100%;\">' +
+                       '<span style=\"' + pieStyle + '\"></span>' +
+                       '<span style=\"color:#1E293B; font-family:Malgun Gothic, Arial, sans-serif; font-size:12px; font-weight:bold;\">' + percent + '%</span>' +
+                     '</div>';
+            }
+            return data;
+          }
+        ")
+      ),
+      
+      list(targets = 3, title = "의료기관 수", width = '15%'),
+      
+      #사람 아이콘 시각화 小人图案
+      list(
+        targets = 4, 
+        title = "의료기관당 노인 수",
+        width = '30%',
+        render = JS("
+          function(data, type, row, meta) {
+            if (type === 'display') {
+              var score = parseFloat(data);
+              if (isNaN(score)) return data;
+              
+              //등급에 따라 사람 아이콘의 개수와 색상 표시 获取数据中的分类并渲染对应数量的小人
+              var iconCount = parseInt(row[7]); 
+              var iconColor = row[8];          
+              //아이콘 색상 설정 颜色
+              var icons = '';
+              var emojiStyle = 'background: ' + iconColor + '; -webkit-background-clip: text; -webkit-text-fill-color: transparent; color: transparent; font-size:14px; margin-right:-2px; display:inline-block;';
+              //아이콘 개수 생성 数量
+              for (var i = 0; i < iconCount; i++) {
+                icons += '<span style=\"' + emojiStyle + '\">👤</span>';
+              }
+              //아이콘과 수치를 함께 표시 图标加数据合体
+              return '<div style=\"display:flex; align-items:center; justify-content:flex-end; gap:12px; width:100%; padding-right:10px;\">' +
+                       '<span style=\"display:inline-block; line-height:1; white-space:nowrap;\">' + icons + '</span>' +
+                       '<b style=\"color:' + iconColor + '; text-align:right; font-size:12px; min-width:50px; display:inline-block;\">' + score.toFixed(2) + '</b>' +
+                     '</div>';
+            }
+            return data;
+          }
+        ")
+      ),
+      
+      # 연동에 필요한 보조 열 숨김 隐藏辅助列
+      list(targets = c(5, 6, 7, 8), visible = FALSE) 
+    ),
+    
+    #DataTable 스타일 설정 表格设计
+    initComplete = JS(
+      "function(settings, json) {",
+      "$(this.api().table().node()).css({ 'table-layout': 'auto', 'width': '100% !important', 'min-width': '0px !important', 'background-color': '#FFFFFF' , 'cursor': 'pointer'});",
+      "$(this.api().table().container()).css({ 'font-family': 'Malgun Gothic, Arial, sans-serif', 'font-size': '12px', 'color': '#1E293B', 'overflow': 'hidden !important' });",
+      "$(this.api().table().container()).parents().css({ 'overflow-x': 'hidden !important', 'max-width': '100% !important' });",
+      "$(this.api().table().body()).find('td').css({ 'padding': '6px 10px', 'color': '#334155', 'vertical-align': 'middle', 'border': '1px solid #E2E8F0', 'background-color': '#FFFFFF', 'font-family': 'Malgun Gothic, Arial, sans-serif' });",
+      "$(this.api().table().body()).find('td:nth-child(1), td:nth-child(2), td:nth-child(3), td:nth-child(4)').css({ 'text-align': 'center' });",
+      "$('.dataTables_filter label').css({'color': '#64748B', 'font-size': '12px'});",
+      "$('.dataTables_filter input').css({ 'font-size': '11px', 'color': '#1E293B', 'background-color': '#F1F5F9', 'border': '1px solid #CBD5E1', 'border-radius': '4px', 'height': '22px' });",
+      "}"
+    )
+  )
+) %>%
+  #숫자 표시 형식 설정 表格数字设计
+  formatCurrency('elderly', currency = "", interval = 3, mark = ",", digits = 0, before = FALSE) 
+
+interactive_table
+```
+
+
+### Column {width=50%}
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+#| out.width: "100%"
+#| out.height: "650px"
+library(readxl)
+library(leaflet)
+library(dplyr)
+library(sf)
+library(htmlwidgets)
+library(htmltools)
+# ==============================================================================
+# 1. 기본 파일 경로 설정 基础路径配置
+# ==============================================================================
+base_dir      <- "D:/Study/AI_class/26.1lastpre/"
+path_hospital <- paste0(base_dir, "hospital.xlsx")
+path_clinic   <- paste0(base_dir, "clinic.xlsx")
+path_shp      <- paste0(base_dir, "seoul.shp")
+# ==============================================================================
+# 2. 공간 데이터 읽기 读取空间数据
+# ==============================================================================
+#좌표계를 WGS84(EPSG:4326)로 변환 转换坐标系
+seoul_shp_raw <- sf::st_read(path_shp, quiet = TRUE)
+seoul_districts <- sf::st_transform(seoul_shp_raw, crs = 4326)
+
+#행정구역(district) 명칭 정리 清洗district名称
+name_col <- names(seoul_districts)[sapply(seoul_districts, function(col) any(grepl("구", col)))]
+seoul_districts$standard_name <- gsub(" ", "", if(length(name_col) > 0) seoul_districts[[name_col[1]]] else seoul_districts[[1]])
+
+#서울시 전체 경계(Bounding Box) 계산 计算首尔边界框
+seoul_bbox <- sf::st_bbox(seoul_districts)
+# ==============================================================================
+# 3. 의료기관 데이터 읽기 및 전처리 读取与处理医疗数据
+# ==============================================================================
+process_facility_data_with_match <- function(df, shp_sf) {
+  if(is.null(df)) return(NULL)
+  res <- df %>% filter(!is.na(lng) & !is.na(lat)) %>% distinct(lng, lat, .keep_all = TRUE)
+  if(nrow(res) == 0) return(NULL)
+  
+  #전화번호 필드 추출 电话
+  all_cols <- names(res)
+  tel_match <- all_cols[grepl("tel|phone|number|电话|전화", all_cols, ignore.case = TRUE)]
+  res$extracted_tel <- if(length(tel_match) > 0) res[[tel_match[1]]] else "정보 없음"
+  
+  #공간 결합(Spatial Join)을 통해 의료기관을 해당 행정구역에 매핑 所属区
+  res_sf <- st_as_sf(res, coords = c("lng", "lat"), crs = 4326, remove = FALSE)
+  res_joined <- st_join(res_sf, shp_sf %>% select(standard_name))
+  res_df <- as.data.frame(res_joined)
+  
+  #마우스 오버(Hover) 시 표시할 의료기관 정보 생성 悬停框
+  label_list <- lapply(seq_len(nrow(res_df)), function(i) {
+    paste0(
+      "<strong>기관명:</strong> ", ifelse(is.na(res_df$name[i]), "정보 없음", as.character(res_df$name[i])),
+      "<br/><strong>종류:</strong> ", ifelse("variety" %in% names(res_df), as.character(res_df$variety[i]), "정보 없음"),
+      "<br/><strong>전화:</strong> ", ifelse(is.na(res_df$extracted_tel[i]), "정보 없음", as.character(res_df$extracted_tel[i])),
+      "<br/><strong>주소:</strong> ", ifelse("address" %in% names(res_df), as.character(res_df$address[i]), "정보 없음")
+    )
+  })
+  res_df$labels <- unlist(label_list)
+  return(res_df)
+}
+
+#데이터 존재 여부 확인 确保数据存在
+hospitals_raw <- if(file.exists(path_hospital)) read_excel(path_hospital) else NULL
+clinics_raw   <- if(file.exists(path_clinic)) read_excel(path_clinic) else NULL
+#전처리 함수 적용 写入数据清洗流程
+hospitals <- process_facility_data_with_match(hospitals_raw, seoul_districts)
+clinics   <- process_facility_data_with_match(clinics_raw, seoul_districts)
+# ==============================================================================
+# 4. 의료기관 심볼 크기 계산 圆点大小
+# ==============================================================================
+#병원 규모(area)에 따라 원형 심볼 크기 동적 계산
+if (!is.null(hospitals)) {
+  area_num <- as.numeric(hospitals$area)
+  area_num[is.na(area_num)] <- min(area_num, na.rm = TRUE)
+  scaled <- sqrt(area_num)
+  min_r <- 5; max_r <- 22
+  hospitals$radius_size <- if(max(scaled) == min(scaled)) min_r else min_r + (scaled - min(scaled)) / (max(scaled) - min(scaled)) * (max_r - min_r)
+}
+if (!is.null(clinics)) clinics$radius_size <- 6
+
+# ==============================================================================
+# 5. Leaflet 지도 구성 组装 Leaflet 地图
+# ==============================================================================
+map <- leaflet(options = leafletOptions(zoomControl = TRUE, dragging = TRUE, scrollWheelZoom = TRUE)) %>%
+  #서울시 행정구역 경계 표시 绘制首尔市边界
+  addProviderTiles(providers$CartoDB.Positron) %>%
+  fitBounds(
+    lng1 = as.numeric(seoul_bbox[["xmin"]]), lat1 = as.numeric(seoul_bbox[["ymin"]]),
+    lng2 = as.numeric(seoul_bbox[["xmax"]]), lat2 = as.numeric(seoul_bbox[["ymax"]]),
+    options = list(padding = c(-20, -20)) 
+  ) %>%
+  
+  addPolygons(
+    data = seoul_districts, weight = 2.0, color = "#64748B", fillColor = "#94A3B8", fillOpacity = 0.08,
+    #각 행정구역에 이름과 고유 ID(layerId) 설정 给每个区加名字id的label
+    label = ~standard_name, layerId = ~standard_name,
+    labelOptions = labelOptions(style = list("font-size"="13px", "font-weight"="bold", "color"="#1E293B")),
+    group = "首尔本地区划"
+  )
+# ==============================================================================
+# 6. 의료기관 위치 표시 및 Hover 정보 추가 映射打点 装入悬停信息
+# ==============================================================================
+#병원(Hospital) 위치 표시
+if (!is.null(hospitals) && nrow(hospitals) > 0) {
+  map <- map %>% addCircleMarkers(
+    data = hospitals, lng = ~lng, lat = ~lat, radius = ~radius_size,
+    color = "#41b6c4", fillColor = "#41b6c4", fillOpacity = 0.7, stroke = TRUE, weight = 1,
+    options = c(pathOptions(className = paste0("fac-point district-", hospitals$standard_name), pane = "shadowPane"), 
+                list(html_content = hospitals$labels)),
+    group = "병원 (Hospital)"
+  )
+}
+#의원(Clinic) 위치 표시
+if (!is.null(clinics) && nrow(clinics) > 0) {
+  map <- map %>% addCircleMarkers(
+    data = clinics, lng = ~lng, lat = ~lat, radius = ~radius_size,
+    color = "#a1dab4", fillColor = "#a1dab4", fillOpacity = 0.6, stroke = TRUE, weight = 1,
+    options = c(pathOptions(className = paste0("fac-point district-", clinics$standard_name), pane = "overlayPane"),
+                list(html_content = clinics$labels)),
+    group = "의원 (Clinic)"
+  )
+}
+
+#병원·의원 레이어 선택 컨트롤 추가 医院诊所选择框
+map <- map %>% addLayersControl(
+  overlayGroups = c("병원 (Hospital)", "의원 (Clinic)"),
+  options = layersControlOptions(collapsed = FALSE), position = "topright"
+)
+# ==============================================================================
+# 7. JavaScript를 이용한 지도 상호작용 구현 强力驱动 JavaScript 全局联动同步机制
+# ==============================================================================
+final_map <- map %>%
+  htmlwidgets::onRender(paste0("
+    function(el, x) {
+      el.style.padding = '0px'; el.style.margin = '0px';
+      //확대·축소 버튼 및 레이어 컨트롤 스타일 적용 缩放和图层复选框设计
+      var lightControlsStyle = document.createElement('style');
+      lightControlsStyle.innerHTML = `
+        .leaflet-control-zoom a { background-color: #FFFFFF !important; color: #1E293B !important; border-bottom: 1px solid #E2E8F0 !important; }
+        .leaflet-control-zoom a:hover { background-color: #F8FAFC !important; color: #1E88E5 !important; }
+        .leaflet-bar { border: 1px solid #CBD5E1 !important; box-shadow: 0 4px 12px rgba(0,0,0,0.08) !important; }
+        .leaflet-control-layers { background-color: rgba(255, 255, 255, 0.98) !important; color: #1E293B !important; border: 1px solid #CBD5E1 !important; border-radius: 6px !important; padding: 6px 10px !important; box-shadow: 0 4px 12px rgba(0,0,0,0.1) !important; }
+        .leaflet-control-layers-list label { color: #1E293B !important; font-weight: 500 !important; }
+        // Hover 정보 패널 스타일 설정 悬停框设计
+        .fac-point:hover { cursor: pointer !important; }
+        
+        .medical-info-panel { 
+          background-color: rgba(255, 255, 255, 0.98) !important; 
+          border: 1px solid #CBD5E1 !important; 
+          border-radius: 6px; 
+          padding: 12px; 
+          color: #334155 !important; 
+          font-family: 'Malgun Gothic', Arial, sans-serif;
+          font-size: 12px; 
+          line-height: 1.6;
+          min-width: 250px; 
+          max-width: 320px;
+          box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+          pointer-events: none; 
+          transition: all 0.2s ease;
+        }
+        
+        .leaflet-container[data-filter-active='true'] .fac-point {
+        //행정구역 선택 시 다른 의료기관 시각적 약화 처리 选中后不同区点的设计
+          filter: grayscale(80%) brightness(110%) !important;
+          opacity: 0.2 !important;
+          transition: all 0.3s ease !important;
+        }
+        .leaflet-container[data-filter-active='true'] .fac-point.matched-active {
+          filter: none !important;
+          opacity: 1.0 !important;
+        }
+      `;
+      document.head.appendChild(lightControlsStyle);
+      //Dashboard Card에 지도 삽입 放入card
+      var cardBody = el.closest('.card-body');
+      if(cardBody) { cardBody.style.padding = '0px'; cardBody.style.margin = '0px'; }
+      var mapInstance = this;
+      
+      //서울시 초기 지도 범위 저장 保留首尔边界
+      var initBounds = [[", seoul_bbox[2], ", ", seoul_bbox[1], "], [", seoul_bbox[4], ", ", seoul_bbox[3], "]];
+      var currentSelectedGu = null;
+      var $container = $(mapInstance.getContainer());
+      
+      
+      //초기 화면을 서울시 전체 범위로 설정 首尔初始画面
+      setTimeout(function() { 
+        mapInstance.invalidateSize(); 
+        mapInstance.fitBounds(initBounds, { animate: false, padding: [0, 0] });
+      }, 150);
+      
+      //좌측 하단 의료기관 정보 패널 추가 添加左下角信息面板
+      var infoPanelControl = L.control({ position: 'bottomleft' });
+      infoPanelControl.onAdd = function() {
+        var div = L.DomUtil.create('div', 'medical-info-panel');
+        div.id = 'map-medical-info-card';
+        div.innerHTML = '<span style=\"color: #94A3B8; font-style: italic;\"> 마우스를 올리면 의료기관 상세 정보가 표시됩니다</span>';
+        return div;
+      };
+      mapInstance.addControl(infoPanelControl);
+      
+      //Hover 시 의료기관 상세 정보 표시 鼠标移入显示信息
+      $container.on('mouseenter', '.fac-point', function() {
+        var targetPath = this;
+        mapInstance.eachLayer(function(layer) {
+          if (layer._path === targetPath && layer.options && layer.options.html_content) {
+            $('#map-medical-info-card').html(layer.options.html_content);
+            var strokeColor = $(targetPath).attr('stroke') || '#34D399';
+            $('#map-medical-info-card').css('border-color', strokeColor);
+          }
+        });
+      });
+      
+      //Hover 종료 시 기본 안내 문구 복원 鼠标移出恢复默认
+      $container.on('mouseleave', '.fac-point', function() {
+        $('#map-medical-info-card').html('<span style=\"color: #94A3B8; font-style: italic;\">마우스를 올리면 의료기관 상세 정보가 표시됩니다 </span>');
+        $('#map-medical-info-card').css('border-color', '#CBD5E1');
+      });
+      
+      //지도 전체 보기로 초기화 视图重置
+      function resetToWholeSeoul() {
+        mapInstance.flyToBounds(initBounds, { animate: true, duration: 1.2 });
+        mapInstance.eachLayer(function(layer) {
+          if (layer instanceof L.Polygon && layer.options.layerId) {
+            layer.setStyle({ color: '#64748B', weight: 2.0, opacity: 1.0, fillColor: '#94A3B8', fillOpacity: 0.08 });
+          }
+        });
+        
+        $container.attr('data-filter-active', 'false').removeAttr('data-current-target-gu');
+        $container.find('.fac-point').removeClass('matched-active');
+        
+        var tableApi = $('#seoul_2026_dt_table table').DataTable();
+        tableApi.rows().deselect(); 
+        $('#seoul_2026_dt_table table tbody tr').removeClass('selected');
+        currentSelectedGu = null;
+      }
+      
+      //전체 보기(Home) 버튼 생성 创建home按键
+      var customControl = L.control({ position: 'topleft' });
+      customControl.onAdd = function() {
+        var div = L.DomUtil.create('div', 'leaflet-bar leaflet-control leaflet-custom-btn');
+        div.innerHTML = '<a href=\"#\" title=\"전체 보기\" style=\"display:flex;align-items:center;justify-content:center;font-size:14px;color:#1E293B;background-color:#FFFFFF;border:1px solid #CBD5E1;width:34px;height:34px;border-radius:4px;text-decoration:none;\">🏠</a>';
+        L.DomEvent.on(div, 'click', function(e) { L.DomEvent.stopPropagation(e); L.DomEvent.preventDefault(e); resetToWholeSeoul(); });
+        return div;
+      };
+      mapInstance.addControl(customControl);
+      
+      
+      //레이어 변경 후 선택된 행정구역 강조 상태 유지 图层重新勾选
+      mapInstance.on('layeradd', function(e) {
+        if ($container.attr('data-filter-active') === 'true') {
+          var activeGu = $container.attr('data-current-target-gu');
+          if (activeGu) {
+            setTimeout(function() {
+              $container.find('.fac-point').removeClass('matched-active');
+              $container.find('.fac-point.district-' + activeGu).addClass('matched-active');
+            }, 50);
+          }
+        }
+      });
+      
+      // DataTable과 지도 연동 与表格联动
+      $(document).on('click', '#seoul_2026_dt_table table tbody tr', function(e) {
+        var tableApi = $('#seoul_2026_dt_table table').DataTable();
+        var rowData = tableApi.row(this).data();
+        if(!rowData) return;
+        // 선택된 행정구역 정보 가져오기 获取当前点击区
+        var selectedGu = rowData[0];
+        var rawLng = $('<div>' + rowData[5] + '</div>').text();
+        var rawLat = $('<div>' + rowData[6] + '</div>').text();
+        var targetLng = parseFloat(rawLng);
+        var targetLat = parseFloat(rawLat);
+        //동일 행정구역 재클릭 시 전체 보기로 복원 重复点击恢复全图
+        if (currentSelectedGu === selectedGu) {
+          resetToWholeSeoul();
+          return;
+        }
+        currentSelectedGu = selectedGu;
+        //선택한 행정구역으로 지도 자동 이동(FlyTo) flyto 定位当前区
+        if(!isNaN(targetLat) && !isNaN(targetLng)) {
+          mapInstance.flyTo([targetLat, targetLng], 13.5, { animate: true, duration: 1.2, easeLinearity: 0.25 });
+        }
+        //선택된 행정구역만 강조하고 나머지 행정구역은 흐리게 표시 调整各区变化
+        mapInstance.eachLayer(function(layer) {
+          if (layer instanceof L.Polygon && layer.options.layerId) {
+            if (layer.options.layerId === selectedGu) {
+              layer.setStyle({ color: '#64748B', weight: 2.0, opacity: 1.0, fillColor: '#94A3B8', fillOpacity: 0.08 }); 
+              layer.bringToBack(); 
+            } else {
+              layer.setStyle({ color: '#64748B', weight: 2.0, opacity: 0.25, fillColor: '#94A3B8', fillOpacity: 0.02 }); 
+            }
+          }
+        });
+        
+        //선택한 행정구역의 의료기관만 강조 표시 筛选区 仅当前区机构高亮
+        $container.attr('data-filter-active', 'true').attr('data-current-target-gu', selectedGu);
+        $container.find('.fac-point').removeClass('matched-active');
+        $container.find('.fac-point.district-' + selectedGu).addClass('matched-active');
+      });
+    }
+  "))
+
+final_map
+```
+
+## Row {height="80px" .fill-false .flow .metadata-card}
+::: {style="padding: 2px 10px; color: #777777; font-size: 0.8rem; line-height: 1.5; text-align: left; overflow: hidden !important;"}
+**Metadata ** <br/>
+서울 열린데이터광장 ([https://data.seoul.go.kr/](https://data.seoul.go.kr/)),
+KOSIS 국가통계포털 ( [https://kosis.kr/index/index.do](https://kosis.kr/index/index.do)) | *통계 기준: 65세 이상 주민 등록 인구 | 데이터 기준 연도: 2026년 최신 분기 데이터*
+:::
